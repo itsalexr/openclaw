@@ -109,6 +109,7 @@ export type ClawtsappMonitor = {
 
 export type ClawtsappProbe = BaseProbeResult<string> & {
   baseUrl: string;
+  latencyMs?: number;
   userId?: string;
   username?: string;
 };

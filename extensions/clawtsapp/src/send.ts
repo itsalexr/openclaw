@@ -1,7 +1,7 @@
-import { conversationIdFromTarget } from "./normalize.js";
-import { getClawtsappRuntime } from "./runtime.js";
 import { resolveClawtsappAccount } from "./accounts.js";
 import { sendMessageClawtsapp } from "./api.js";
+import { conversationIdFromTarget } from "./normalize.js";
+import { getClawtsappRuntime } from "./runtime.js";
 import type { CoreConfig } from "./types.js";
 
 export async function sendClawtsappText(params: {
@@ -22,7 +22,10 @@ export async function sendClawtsappText(params: {
     channel: "clawtsapp",
     accountId: account.accountId,
   });
-  const message = getClawtsappRuntime().channel.text.convertMarkdownTables(params.text.trim(), tableMode);
+  const message = getClawtsappRuntime().channel.text.convertMarkdownTables(
+    params.text.trim(),
+    tableMode,
+  );
 
   if (!message) {
     throw new Error("Message must be non-empty for Clawtsapp sends");

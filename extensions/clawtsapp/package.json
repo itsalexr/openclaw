@@ -4,6 +4,7 @@
   "description": "OpenClaw Clawtsapp channel plugin",
   "type": "module",
   "dependencies": {
+    "ws": "^8.19.0",
     "zod": "^4.3.6"
   },
   "openclaw": {

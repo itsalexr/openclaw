@@ -1,3 +1,4 @@
+import { fetchWithSsrFGuard } from "openclaw/plugin-sdk/compat";
 import type {
   ClawtsappConversation,
   ClawtsappMessage,
@@ -5,7 +6,6 @@ import type {
   ClawtsappUser,
   ResolvedClawtsappAccount,
 } from "./types.js";
-import { fetchWithSsrFGuard } from "openclaw/plugin-sdk/compat";
 
 type ApiOptions = {
   method?: string;
@@ -166,7 +166,7 @@ export async function probeClawtsapp(account: ResolvedClawtsappAccount): Promise
     const me = await getMeClawtsapp(account);
     return {
       ok: true,
-      detail: "ok",
+      error: undefined,
       latencyMs: Date.now() - startedAt,
       baseUrl: account.baseUrl,
       userId: me.id,
@@ -175,7 +175,7 @@ export async function probeClawtsapp(account: ResolvedClawtsappAccount): Promise
   } catch (error) {
     return {
       ok: false,
-      detail: error instanceof Error ? error.message : String(error),
+      error: error instanceof Error ? error.message : String(error),
       latencyMs: Date.now() - startedAt,
       baseUrl: account.baseUrl,
     };

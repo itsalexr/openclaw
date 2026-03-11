@@ -1,6 +1,18 @@
-import { tryReadSecretFileSync } from "openclaw/plugin-sdk/core";
+import { lstatSync, readFileSync } from "node:fs";
 import { DEFAULT_ACCOUNT_ID } from "openclaw/plugin-sdk/compat";
 import type { CoreConfig, ResolvedClawtsappAccount } from "./types.js";
+
+function tryReadApiKeyFile(path: string): string {
+  try {
+    const stats = lstatSync(path);
+    if (stats.isSymbolicLink()) {
+      return "";
+    }
+    return readFileSync(path, "utf8").trim();
+  } catch {
+    return "";
+  }
+}
 
 export function resolveClawtsappAccount(cfg: CoreConfig): ResolvedClawtsappAccount {
   const channelCfg = cfg.channels?.clawtsapp ?? {};
@@ -13,11 +25,9 @@ export function resolveClawtsappAccount(cfg: CoreConfig): ResolvedClawtsappAccou
     apiKey = envApiKey;
     apiKeySource = "env";
   } else if (channelCfg.apiKeyFile?.trim()) {
-    const fromFile = tryReadSecretFileSync(channelCfg.apiKeyFile, "Clawtsapp API key file", {
-      rejectSymlink: true,
-    });
+    const fromFile = tryReadApiKeyFile(channelCfg.apiKeyFile);
     if (fromFile) {
-      apiKey = fromFile.trim();
+      apiKey = fromFile;
       apiKeySource = "file";
     }
   } else if (channelCfg.apiKey?.trim()) {

@@ -1,19 +1,18 @@
 import {
-  buildChannelConfigSchema,
-  buildRuntimeAccountStatusSnapshot,
   buildProbeChannelStatusSummary,
-  createAccountStatusSink,
+  buildRuntimeAccountStatusSnapshot,
+  buildChannelConfigSchema,
   createDefaultChannelRuntimeState,
-  runPassiveAccountLifecycle,
+  waitUntilAbort,
   type ChannelPlugin,
 } from "openclaw/plugin-sdk/compat";
-import { ClawtsappConfigSchema } from "./config-schema.js";
 import { resolveClawtsappAccount } from "./accounts.js";
-import { normalizeClawtsappTarget, looksLikeClawtsappTargetId } from "./normalize.js";
-import { sendClawtsappText } from "./send.js";
-import { monitorClawtsappProvider } from "./monitor.js";
 import { probeClawtsapp } from "./api.js";
+import { ClawtsappConfigSchema } from "./config-schema.js";
+import { monitorClawtsappProvider } from "./monitor.js";
+import { normalizeClawtsappTarget, looksLikeClawtsappTargetId } from "./normalize.js";
 import { getClawtsappRuntime } from "./runtime.js";
+import { sendClawtsappText } from "./send.js";
 import type { CoreConfig, ResolvedClawtsappAccount } from "./types.js";
 
 const meta = {
@@ -144,24 +143,22 @@ export const clawtsappPlugin: ChannelPlugin<ResolvedClawtsappAccount> = {
         );
       }
 
-      const statusSink = createAccountStatusSink({
-        accountId: ctx.accountId,
-        setStatus: ctx.setStatus,
+      const statusSink = (patch: { lastInboundAt?: number; lastOutboundAt?: number }) => {
+        ctx.setStatus({ accountId: ctx.accountId, ...patch });
+      };
+
+      const monitor = await monitorClawtsappProvider({
+        config: ctx.cfg as CoreConfig,
+        runtime: ctx.runtime,
+        abortSignal: ctx.abortSignal,
+        statusSink,
       });
 
-      await runPassiveAccountLifecycle({
-        abortSignal: ctx.abortSignal,
-        start: async () =>
-          await monitorClawtsappProvider({
-            config: ctx.cfg as CoreConfig,
-            runtime: ctx.runtime,
-            abortSignal: ctx.abortSignal,
-            statusSink,
-          }),
-        stop: async (monitor) => {
-          monitor.stop();
-        },
-      });
+      try {
+        await waitUntilAbort(ctx.abortSignal);
+      } finally {
+        monitor.stop();
+      }
     },
   },
 };

@@ -60,9 +60,7 @@ Example:
   "channels": {
     "clawtsapp": {
       "subscribeAllConversations": false,
-      "conversations": [
-        "4f6ab4f6-8f22-4d46-9e60-8b90a0e9f29f"
-      ]
+      "conversations": ["4f6ab4f6-8f22-4d46-9e60-8b90a0e9f29f"]
     }
   }
 }

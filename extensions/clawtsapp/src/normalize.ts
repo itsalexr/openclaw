@@ -24,7 +24,11 @@ export function looksLikeClawtsappTargetId(raw: string): boolean {
   if (!trimmed) {
     return false;
   }
-  return /^clawtsapp:/i.test(trimmed) || /^conversation:/i.test(trimmed) || /^[0-9a-f-]{12,}$/i.test(trimmed);
+  return (
+    /^clawtsapp:/i.test(trimmed) ||
+    /^conversation:/i.test(trimmed) ||
+    /^[0-9a-f-]{12,}$/i.test(trimmed)
+  );
 }
 
 export function conversationIdFromTarget(raw: string): string {

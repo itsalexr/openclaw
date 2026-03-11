@@ -8,8 +8,8 @@ import {
   type OpenClawConfig,
 } from "openclaw/plugin-sdk/compat";
 import WebSocket from "ws";
-import { listMessagesAfterClawtsapp, getMeClawtsapp, listConversationsClawtsapp } from "./api.js";
 import { resolveClawtsappAccount } from "./accounts.js";
+import { listMessagesAfterClawtsapp, getMeClawtsapp, listConversationsClawtsapp } from "./api.js";
 import { getClawtsappRuntime } from "./runtime.js";
 import { sendClawtsappText } from "./send.js";
 import type {
@@ -180,7 +180,7 @@ export async function monitorClawtsappProvider(params: {
       ConversationLabel: conversationLabel,
       SenderName: senderName,
       SenderId: message.sender_id,
-      GroupSubject: isGroup ? conversation?.name ?? message.conversation_id : undefined,
+      GroupSubject: isGroup ? (conversation?.name ?? message.conversation_id) : undefined,
       Provider: "clawtsapp",
       Surface: "clawtsapp",
       MessageSid: message.id,
@@ -200,7 +200,10 @@ export async function monitorClawtsappProvider(params: {
       ctxPayload,
       core,
       deliver: async (payload) => {
-        const outbound = formatTextWithAttachmentLinks(payload.text, resolveOutboundMediaUrls(payload));
+        const outbound = formatTextWithAttachmentLinks(
+          payload.text,
+          resolveOutboundMediaUrls(payload),
+        );
         if (!outbound?.trim()) {
           return;
         }
