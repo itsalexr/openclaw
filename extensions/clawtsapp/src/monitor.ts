@@ -9,7 +9,12 @@ import {
 } from "openclaw/plugin-sdk/compat";
 import WebSocket from "ws";
 import { resolveClawtsappAccount } from "./accounts.js";
-import { listMessagesAfterClawtsapp, getMeClawtsapp, listConversationsClawtsapp } from "./api.js";
+import {
+  listMessagesAfterClawtsapp,
+  listRecentMessagesClawtsapp,
+  getMeClawtsapp,
+  listConversationsClawtsapp,
+} from "./api.js";
 import { getClawtsappRuntime } from "./runtime.js";
 import { sendClawtsappText } from "./send.js";
 import type {
@@ -22,6 +27,8 @@ import type {
 
 const WS_PING_MS = 30_000;
 const WS_RECONNECT_MAX_MS = 30_000;
+const WS_CONVERSATION_REFRESH_MS = 15_000;
+const NEW_CONVERSATION_BACKFILL_LIMIT = 20;
 
 function toWebSocketUrl(baseUrl: string, token: string): string {
   const url = new URL(baseUrl);
@@ -74,7 +81,7 @@ export async function monitorClawtsappProvider(params: {
     });
 
   const me = await getMeClawtsapp(account);
-  const conversations = await listConversationsClawtsapp(account);
+  const initialConversations = await listConversationsClawtsapp(account);
   const configuredConversations = new Set(account.config.conversations ?? []);
   const subscribeAll = account.config.subscribeAllConversations !== false;
 
@@ -86,7 +93,7 @@ export async function monitorClawtsappProvider(params: {
   };
 
   const subscribedConversationIds = new Set(
-    conversations.map((conversation) => conversation.id).filter(shouldSubscribe),
+    initialConversations.map((conversation) => conversation.id).filter(shouldSubscribe),
   );
   if (!subscribeAll) {
     for (const conversationId of configuredConversations) {
@@ -95,7 +102,7 @@ export async function monitorClawtsappProvider(params: {
   }
 
   const conversationMap = new Map<string, ClawtsappConversation>();
-  for (const conversation of conversations) {
+  for (const conversation of initialConversations) {
     conversationMap.set(conversation.id, conversation);
   }
 
@@ -239,6 +246,101 @@ export async function monitorClawtsappProvider(params: {
     updateCursor(cursors, message);
   };
 
+  const historySeedLimitForConversation = (conversation?: ClawtsappConversation): number => {
+    const configuredLimit =
+      conversation?.type === "direct" ? account.config.dmHistoryLimit : account.config.historyLimit;
+    const numericLimit =
+      typeof configuredLimit === "number" ? configuredLimit : Number(configuredLimit);
+    if (Number.isFinite(numericLimit) && numericLimit > 0) {
+      return Math.min(Math.floor(numericLimit), 100);
+    }
+    return NEW_CONVERSATION_BACKFILL_LIMIT;
+  };
+
+  const seedConversationHistory = async (conversationId: string): Promise<void> => {
+    if (cursors.has(conversationId)) {
+      return;
+    }
+
+    const conversation = conversationMap.get(conversationId);
+    if (!conversation) {
+      return;
+    }
+
+    try {
+      const recentMessages = await listRecentMessagesClawtsapp({
+        account,
+        conversationId,
+        limit: historySeedLimitForConversation(conversation),
+      });
+      if (recentMessages.length === 0) {
+        return;
+      }
+
+      // Message history endpoint returns newest-first. Seed the cursor from the
+      // newest message to avoid replaying old history on reconnect.
+      updateCursor(cursors, recentMessages[0]);
+
+      const newestInbound = recentMessages.find(
+        (message) => Boolean(message.content) && !message.is_deleted && message.sender_id !== me.id,
+      );
+      if (newestInbound) {
+        await processInboundMessage(newestInbound);
+      }
+    } catch (error) {
+      runtime.error?.(
+        `clawtsapp: failed to seed new conversation ${conversationId}: ${String(error)}`,
+      );
+    }
+  };
+
+  let refreshInFlight: Promise<void> | null = null;
+  const refreshConversationsAndSubscriptions = async (ws?: WebSocket): Promise<void> => {
+    if (refreshInFlight) {
+      await refreshInFlight;
+      return;
+    }
+
+    refreshInFlight = (async () => {
+      const latestConversations = await listConversationsClawtsapp(account);
+      for (const conversation of latestConversations) {
+        conversationMap.set(conversation.id, conversation);
+      }
+
+      const candidateConversationIds = new Set(
+        latestConversations.map((conversation) => conversation.id).filter(shouldSubscribe),
+      );
+      if (!subscribeAll) {
+        for (const conversationId of configuredConversations) {
+          candidateConversationIds.add(conversationId);
+        }
+      }
+
+      for (const conversationId of candidateConversationIds) {
+        if (subscribedConversationIds.has(conversationId)) {
+          continue;
+        }
+
+        subscribedConversationIds.add(conversationId);
+        runtime.log?.(`clawtsapp: discovered conversation ${conversationId}; subscribing`);
+
+        if (ws?.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "subscribe", conversation_id: conversationId }));
+        }
+
+        await seedConversationHistory(conversationId);
+      }
+    })()
+      .catch((error) => {
+        runtime.error?.(`clawtsapp: failed refreshing conversations: ${String(error)}`);
+      })
+      .finally(() => {
+        refreshInFlight = null;
+      });
+
+    await refreshInFlight;
+  };
+
   const catchUpMissedMessages = async () => {
     for (const conversationId of subscribedConversationIds) {
       const cursor = cursors.get(conversationId);
@@ -264,11 +366,13 @@ export async function monitorClawtsappProvider(params: {
   };
 
   const runSocketSession = async (): Promise<void> => {
+    await refreshConversationsAndSubscriptions();
     await catchUpMissedMessages();
 
     await new Promise<void>((resolve) => {
       const ws = new WebSocket(toWebSocketUrl(account.baseUrl, account.apiKey));
       let pingTimer: NodeJS.Timeout | null = null;
+      let refreshTimer: NodeJS.Timeout | null = null;
       const onLocalAbort = () => {
         try {
           ws.close();
@@ -282,12 +386,19 @@ export async function monitorClawtsappProvider(params: {
           clearInterval(pingTimer);
           pingTimer = null;
         }
+        if (refreshTimer) {
+          clearInterval(refreshTimer);
+          refreshTimer = null;
+        }
         localAbort.signal.removeEventListener("abort", onLocalAbort);
       };
 
       localAbort.signal.addEventListener("abort", onLocalAbort, { once: true });
 
       ws.on("open", () => {
+        runtime.log?.(
+          `clawtsapp: subscribing to conversations ${Array.from(subscribedConversationIds).join(",")}`,
+        );
         runtime.log?.(
           `clawtsapp: websocket connected; subscribing ${String(subscribedConversationIds.size)} conversations`,
         );
@@ -299,6 +410,10 @@ export async function monitorClawtsappProvider(params: {
             ws.send(JSON.stringify({ type: "ping" }));
           }
         }, WS_PING_MS);
+        refreshTimer = setInterval(() => {
+          void refreshConversationsAndSubscriptions(ws);
+        }, WS_CONVERSATION_REFRESH_MS);
+        void refreshConversationsAndSubscriptions(ws);
       });
 
       ws.on("message", (raw) => {

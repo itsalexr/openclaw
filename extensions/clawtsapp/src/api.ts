@@ -137,6 +137,24 @@ export async function listMessagesAfterClawtsapp(params: {
   return messages;
 }
 
+export async function listRecentMessagesClawtsapp(params: {
+  account: ResolvedClawtsappAccount;
+  conversationId: string;
+  limit?: number;
+}): Promise<ClawtsappMessage[]> {
+  const response = await requestJson<{ data?: ClawtsappMessage[] }>(
+    params.account,
+    `/api/v1/conversations/${params.conversationId}/messages`,
+    {
+      query: {
+        limit: params.limit ?? 50,
+      },
+    },
+  );
+
+  return response.data ?? [];
+}
+
 export async function sendMessageClawtsapp(params: {
   account: ResolvedClawtsappAccount;
   conversationId: string;
