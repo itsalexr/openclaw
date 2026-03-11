@@ -1,0 +1,9 @@
+{
+  "id": "clawtsapp",
+  "channels": ["clawtsapp"],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

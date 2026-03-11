@@ -1,0 +1,32 @@
+{
+  "name": "@openclaw/clawtsapp",
+  "version": "2026.3.9",
+  "description": "OpenClaw Clawtsapp channel plugin",
+  "type": "module",
+  "dependencies": {
+    "zod": "^4.3.6"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "channel": {
+      "id": "clawtsapp",
+      "label": "Clawtsapp",
+      "selectionLabel": "Clawtsapp (API + WebSocket)",
+      "docsPath": "/channels/clawtsapp",
+      "docsLabel": "clawtsapp",
+      "blurb": "Clawtsapp API channel with real-time WebSocket events.",
+      "aliases": [
+        "clawts"
+      ],
+      "order": 66,
+      "quickstartAllowFrom": false
+    },
+    "install": {
+      "npmSpec": "@openclaw/clawtsapp",
+      "localPath": "extensions/clawtsapp",
+      "defaultChoice": "local"
+    }
+  }
+}
