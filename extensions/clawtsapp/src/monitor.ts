@@ -80,8 +80,23 @@ export async function monitorClawtsappProvider(params: {
       exitError: () => new Error("Runtime exit not available"),
     });
 
-  const me = await getMeClawtsapp(account);
-  const initialConversations = await listConversationsClawtsapp(account);
+  let me: Awaited<ReturnType<typeof getMeClawtsapp>>;
+  try {
+    me = await getMeClawtsapp(account);
+  } catch (error) {
+    throw new Error(
+      `clawtsapp bootstrap failed at auth/me (baseUrl=${account.baseUrl}): ${String(error)}`,
+    );
+  }
+
+  let initialConversations: ClawtsappConversation[];
+  try {
+    initialConversations = await listConversationsClawtsapp(account);
+  } catch (error) {
+    throw new Error(
+      `clawtsapp bootstrap failed at conversations list (baseUrl=${account.baseUrl}): ${String(error)}`,
+    );
+  }
   const configuredConversations = new Set(account.config.conversations ?? []);
   const subscribeAll = account.config.subscribeAllConversations !== false;
 

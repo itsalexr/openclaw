@@ -13,6 +13,38 @@ type ApiOptions = {
   query?: Record<string, string | number | undefined>;
 };
 
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  const details: string[] = [error.message];
+  const withCause = error as Error & { cause?: unknown };
+  if (withCause.cause instanceof Error) {
+    const cause = withCause.cause as Error & {
+      code?: string;
+      errno?: string | number;
+      address?: string;
+      port?: number;
+    };
+    const fragments = [cause.message];
+    if (cause.code) fragments.push(`code=${cause.code}`);
+    if (cause.errno !== undefined) fragments.push(`errno=${String(cause.errno)}`);
+    if (cause.address) fragments.push(`address=${cause.address}`);
+    if (cause.port !== undefined) fragments.push(`port=${String(cause.port)}`);
+    details.push(`cause: ${fragments.join(" ")}`);
+  } else if (withCause.cause !== undefined) {
+    details.push(`cause: ${String(withCause.cause)}`);
+  }
+  return details.join(" | ");
+}
+
+function truncateBody(text: string, max = 280): string {
+  if (text.length <= max) {
+    return text;
+  }
+  return `${text.slice(0, max)}…`;
+}
+
 function buildUrl(baseUrl: string, path: string, query?: ApiOptions["query"]): string {
   const url = new URL(path, `${baseUrl}/`);
   for (const [key, value] of Object.entries(query ?? {})) {
@@ -30,29 +62,47 @@ async function requestJson<T>(
 ): Promise<T> {
   const requestUrl = buildUrl(account.baseUrl, path, options.query);
   const allowedHostnames = [new URL(account.baseUrl).hostname];
-  const { response, release } = await fetchWithSsrFGuard({
-    url: requestUrl,
-    init: {
-      method: options.method ?? "GET",
-      headers: {
-        Authorization: `Bearer ${account.apiKey}`,
-        "Content-Type": "application/json",
+  let guarded: { response: Response; release: () => Promise<void> };
+  try {
+    guarded = await fetchWithSsrFGuard({
+      url: requestUrl,
+      init: {
+        method: options.method ?? "GET",
+        headers: {
+          Authorization: `Bearer ${account.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
       },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    },
-    policy: { allowedHostnames },
-    auditContext: `clawtsapp:${path}`,
-  });
+      policy: { allowedHostnames },
+      auditContext: `clawtsapp:${path}`,
+    });
+  } catch (error) {
+    throw new Error(
+      `Clawtsapp API ${path} request failed (url=${requestUrl}): ${describeError(error)}`,
+    );
+  }
+
+  const { response, release } = guarded;
   try {
     const text = await response.text();
-    const data = text ? (JSON.parse(text) as unknown) : undefined;
+    let data: unknown;
+    if (text) {
+      try {
+        data = JSON.parse(text) as unknown;
+      } catch {
+        throw new Error(
+          `Clawtsapp API ${path} returned non-JSON response (url=${requestUrl}, status=${response.status}): ${truncateBody(text)}`,
+        );
+      }
+    }
 
     if (!response.ok) {
       const message =
         typeof data === "object" && data && "error" in data && typeof data.error === "string"
           ? data.error
-          : `${response.status} ${response.statusText}`;
-      throw new Error(`Clawtsapp API ${path} failed: ${message}`);
+          : `${response.status} ${response.statusText} body=${truncateBody(text || "<empty>")}`;
+      throw new Error(`Clawtsapp API ${path} failed (url=${requestUrl}): ${message}`);
     }
 
     return data as T;
